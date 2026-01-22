@@ -18,3 +18,5 @@ Thumbs.db
 
 # Env files (si tu en crées plus tard)
 .env
+# Notebooks temporaires
+jupyter/notebooks/Untitled*.ipynb
