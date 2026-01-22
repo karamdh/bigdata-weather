@@ -38,31 +38,25 @@ services:
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:29092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
 
-  # -------------------------
-  # Kafka init (create topic)
-  # -------------------------
   kafka-init:
     image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka-init
     depends_on:
       - kafka
     entrypoint: ["/bin/bash", "-lc"]
     command: >
-      "
       echo 'Waiting for Kafka...';
-      cub kafka-ready -b kafka:9092 1 20;
+      cub kafka-ready -b kafka:9092 1 30;
       kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists
       --topic weather_transformed --partitions 1 --replication-factor 1;
       echo 'Kafka topic ready.';
-      "
     restart: "no"
 
   # -------------------------
@@ -70,6 +64,7 @@ services:
   # -------------------------
   producer:
     build: ./producer
+    container_name: producer
     depends_on:
       - kafka
       - kafka-init
@@ -79,11 +74,12 @@ services:
       LAT: "52.52"
       LON: "13.41"
     restart: unless-stopped
+
   # -------------------------
-  # Spark (Apache)
+  # Spark (custom image with python3 + hdfs lib)
   # -------------------------
   spark-master:
-    image: apache/spark:3.5.1
+    build: ./spark-image
     container_name: spark-master
     command: >
       /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master
@@ -95,7 +91,7 @@ services:
       - "8080:8080"
 
   spark-worker:
-    image: apache/spark:3.5.1
+    build: ./spark-image
     container_name: spark-worker
     depends_on:
       - spark-master
@@ -105,3 +101,46 @@ services:
       --webui-port 8081
     ports:
       - "8081:8081"
+
+  # -------------------------
+  # HDFS (Hadoop)
+  # -------------------------
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: namenode
+    environment:
+      - CLUSTER_NAME=bigdata
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - HDFS_CONF_dfs_namenode_rpc_address=namenode:9000
+      - HDFS_CONF_dfs_webhdfs_enabled=true
+      - HDFS_CONF_dfs_replication=1
+      - HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check=false
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - namenode:/hadoop/dfs/name
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode
+    depends_on:
+      - namenode
+    environment:
+      - CLUSTER_NAME=bigdata
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - HDFS_CONF_dfs_namenode_rpc_address=namenode:9000
+      - HDFS_CONF_dfs_webhdfs_enabled=true
+      - HDFS_CONF_dfs_replication=1
+      - HDFS_CONF_dfs_client_use_datanode_hostname=true
+      - HDFS_CONF_dfs_datanode_use_datanode_hostname=true
+      - HDFS_CONF_dfs_datanode_hostname=datanode
+      - HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check=false
+    ports:
+      - "9864:9864"
+    volumes:
+      - datanode:/hadoop/dfs/data
+
+volumes:
+  namenode:
+  datanode:
