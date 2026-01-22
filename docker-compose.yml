@@ -13,30 +13,43 @@ services:
       - ./jupyter/notebooks:/home/jovyan/work
 
   # -------------------------
-  # Kafka
+  # Zookeeper
   # -------------------------
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
+    container_name: zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
     ports:
       - "2181:2181"
 
+  # -------------------------
+  # Kafka
+  # -------------------------
   kafka:
     image: confluentinc/cp-kafka:7.5.0
+    container_name: kafka
     depends_on:
       - zookeeper
     ports:
       - "9092:9092"
+      - "29092:29092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
 
+  # -------------------------
+  # Kafka init (create topic)
+  # -------------------------
   kafka-init:
     image: confluentinc/cp-kafka:7.5.0
     depends_on:
@@ -46,7 +59,8 @@ services:
       "
       echo 'Waiting for Kafka...';
       cub kafka-ready -b kafka:9092 1 20;
-      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic weather_transformed --partitions 1 --replication-factor 1;
+      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists
+      --topic weather_transformed --partitions 1 --replication-factor 1;
       echo 'Kafka topic ready.';
       "
     restart: "no"
@@ -65,9 +79,8 @@ services:
       LAT: "52.52"
       LON: "13.41"
     restart: unless-stopped
-
   # -------------------------
-  # Spark (Apache officiel)
+  # Spark (Apache)
   # -------------------------
   spark-master:
     image: apache/spark:3.5.1
